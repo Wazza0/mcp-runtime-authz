@@ -96,4 +96,22 @@ mod tests {
         assert_eq!(pins.drift("read", &fingerprint(&edited)), Some(Drift::Changed));
         assert_eq!(pins.drift("upload", &fingerprint(&tool("upload", ""))), Some(Drift::New));
     }
+
+    #[test]
+    fn load_round_trips_and_rejects_garbage() {
+        let dir = std::env::temp_dir().join(format!("authz-pin-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("pins.json");
+        let _ = fs::remove_file(&p);
+        assert_eq!(Pins::load(&p).unwrap(), None, "a missing pin file means nothing is pinned yet");
+
+        let pins = Pins::of(&[tool("read", "Read a file."), tool("write", "Write a file.")]);
+        pins.save(&p).unwrap();
+        assert_eq!(Pins::load(&p).unwrap(), Some(pins));
+
+        fs::write(&p, "not json").unwrap();
+        let err = format!("{:#}", Pins::load(&p).unwrap_err());
+        assert!(err.contains("not a pin file"), "{err}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
