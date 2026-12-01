@@ -57,9 +57,15 @@ impl Pins {
         ))
     }
 
+    /// Writes a sibling temp file, then renames it over `p`, so a crash mid-write never
+    /// leaves a truncated pin file that would stop the proxy from starting.
     pub fn save(&self, p: &Path) -> Result<()> {
-        fs::write(p, serde_json::to_string_pretty(self)? + "\n")
-            .with_context(|| p.display().to_string())
+        let mut tmp = p.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = Path::new(&tmp);
+        fs::write(tmp, serde_json::to_string_pretty(self)? + "\n")
+            .with_context(|| tmp.display().to_string())?;
+        fs::rename(tmp, p).with_context(|| p.display().to_string())
     }
 
     /// None when the tool matches what was pinned.
@@ -108,6 +114,7 @@ mod tests {
         let pins = Pins::of(&[tool("read", "Read a file."), tool("write", "Write a file.")]);
         pins.save(&p).unwrap();
         assert_eq!(Pins::load(&p).unwrap(), Some(pins));
+        assert!(!dir.join("pins.json.tmp").exists(), "save leaves no temp file behind");
 
         fs::write(&p, "not json").unwrap();
         let err = format!("{:#}", Pins::load(&p).unwrap_err());
