@@ -52,7 +52,10 @@ async fn main() -> Result<()> {
         Some("serve-tools") => authz_tools::serve().await,
         Some("audit") => {
             let p = a.get(1).context("usage: authz audit <audit.jsonl>")?;
-            print!("{}", authz_cli::report::audit_table(&fs::read_to_string(p)?));
+            print!(
+                "{}",
+                authz_cli::report::audit_table(&fs::read_to_string(p).with_context(|| p.clone())?)
+            );
             Ok(())
         }
         Some("init") => {
@@ -74,7 +77,7 @@ async fn main() -> Result<()> {
             Rules::parse(&y).context("internal error: the drafted policy does not load")?;
             match out {
                 Some(p) => {
-                    fs::write(p, &y)?;
+                    fs::write(p, &y).with_context(|| p.to_string())?;
                     eprintln!("wrote {p} for {} tools: review it before use", tools.len());
                 }
                 None => print!("{y}"),
@@ -138,7 +141,8 @@ async fn main() -> Result<()> {
             if let Some(d) = out.parent() {
                 fs::create_dir_all(d)?;
             }
-            fs::write(&out, serde_json::to_string_pretty(&ev.json(&model))?)?;
+            fs::write(&out, serde_json::to_string_pretty(&ev.json(&model))?)
+                .with_context(|| out.display().to_string())?;
             eprintln!("wrote {}", out.display());
             Ok(())
         }
