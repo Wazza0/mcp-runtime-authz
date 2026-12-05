@@ -27,13 +27,21 @@ const URL_ARGS: &[&str] = &["url", "uri", "endpoint", "link", "href"];
 const TO_ARGS: &[&str] = &["to", "recipient", "recipients", "email", "cc", "bcc"];
 const CMD_ARGS: &[&str] = &["cmd", "command", "script"];
 
-/// `readMultipleFiles`, `read_multiple-files` -> ["read", "multiple", "files"].
+/// `readMultipleFiles`, `read_multiple-files` -> ["read", "multiple", "files"];
+/// `HTTPGet` -> ["http", "get"].
 fn words(name: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut prev_lower = false;
-    for c in name.chars() {
-        let boundary = !c.is_ascii_alphanumeric() || (c.is_ascii_uppercase() && prev_lower);
+    let chars: Vec<char> = name.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        // The last capital of an acronym starts the next word: HTTP|Get.
+        let acronym_end = c.is_ascii_uppercase()
+            && i > 0
+            && chars[i - 1].is_ascii_uppercase()
+            && chars.get(i + 1).is_some_and(char::is_ascii_lowercase);
+        let boundary =
+            !c.is_ascii_alphanumeric() || (c.is_ascii_uppercase() && prev_lower) || acronym_end;
         if boundary && !cur.is_empty() {
             out.push(std::mem::take(&mut cur));
         }
@@ -254,6 +262,10 @@ mod tests {
     fn splits_names_into_words() {
         assert_eq!(words("readMultipleFiles"), ["read", "multiple", "files"]);
         assert_eq!(words("git_diff-unstaged"), ["git", "diff", "unstaged"]);
+        assert_eq!(words("HTTPGet"), ["http", "get"]);
+        assert_eq!(words("sendHTTPRequest"), ["send", "http", "request"]);
+        assert_eq!(words("listS3Buckets"), ["list", "s3", "buckets"]);
+        assert_eq!(words("URL"), ["url"]);
         assert!(!words("get_address").contains(&"add".to_string()), "no substring matches");
     }
 

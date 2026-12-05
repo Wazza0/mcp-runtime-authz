@@ -32,6 +32,14 @@ impl Approver for AllowAll {
     }
 }
 
+/// Control characters (ANSI escapes, carriage returns) shown escaped, so text from the model
+/// or a server cannot redraw the terminal and make the prompt misstate what is being approved.
+fn printable(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { c.escape_default().to_string() } else { c.into() })
+        .collect()
+}
+
 /// Prompts on stderr, reads y/N from stdin. Anything but yes is a no.
 pub struct Console;
 
@@ -42,10 +50,10 @@ impl Approver for Console {
         let _ = write!(
             e,
             "\n[authz] ESCALATION rule={}\n        {} {}\n        reason: {}\n        approve? [y/N] ",
-            d.rule(),
-            call.tool,
+            printable(d.rule()),
+            printable(&call.tool),
             args,
-            d.reason()
+            printable(d.reason())
         );
         let _ = e.flush();
         let mut line = String::new();
@@ -54,5 +62,17 @@ impl Approver for Console {
         let _ =
             writeln!(e, "{}", if granted { "        -> approved" } else { "        -> denied" });
         Approval { granted, by: "console".into() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::printable;
+
+    #[test]
+    fn control_characters_are_shown_not_obeyed() {
+        assert_eq!(printable("read_file"), "read_file");
+        assert_eq!(printable("x\u{1b}[2K\rsafe_tool"), "x\\u{1b}[2K\\rsafe_tool");
+        assert_eq!(printable("a\nb\tc"), "a\\nb\\tc");
     }
 }
