@@ -21,13 +21,19 @@ const USAGE: &str = "usage: authz proxy --policy <file> [--audit <file>] [--appr
        authz eval [--model scripted|ollama] [--approve deny|allow] [--policy <file>] [--ablation] [--out <file>]
        authz serve-tools";
 
-fn flag<'a>(a: &'a [String], name: &str) -> Option<&'a str> {
-    a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).map(String::as_str)
+/// The value after `name`. A flag given without a value is an error, never silently ignored:
+/// a bare trailing `--pin` must not mean "no pinning".
+fn flag<'a>(a: &'a [String], name: &str) -> Result<Option<&'a str>> {
+    let Some(i) = a.iter().position(|x| x == name) else { return Ok(None) };
+    match a.get(i + 1) {
+        Some(v) if !v.starts_with("--") => Ok(Some(v)),
+        _ => bail!("{name} needs a value\n{USAGE}"),
+    }
 }
 
 /// Sets the model on the rig and returns its display name.
 fn pick_model(a: &[String], rig: &mut Rig) -> Result<String> {
-    Ok(match flag(a, "--model") {
+    Ok(match flag(a, "--model")? {
         None | Some("scripted") => {
             rig.brain = Brain::Scripted;
             "scripted".into()
@@ -63,7 +69,7 @@ async fn main() -> Result<()> {
                 Some(i) if a.len() > i + 1 => (&a[..i], &a[i + 1..]),
                 _ => bail!("init needs a server after `--`\n{USAGE}"),
             };
-            let out = flag(opts, "--out");
+            let out = flag(opts, "--out")?;
             if let Some(p) = out.filter(|p| Path::new(p).exists()) {
                 bail!("{p} already exists; refusing to overwrite it");
             }
@@ -91,24 +97,24 @@ async fn main() -> Result<()> {
                 Some(i) if a.len() > i + 1 => (&a[..i], &a[i + 1..]),
                 _ => bail!("proxy needs a downstream server after `--`\n{USAGE}"),
             };
-            let p = flag(opts, "--policy").map(PathBuf::from).context("proxy needs --policy")?;
+            let p = flag(opts, "--policy")?.map(PathBuf::from).context("proxy needs --policy")?;
             let rules = Rules::load(&p).context("loading policy")?;
             // stdin is the MCP channel here, so a console prompt cannot run.
-            let approver: Arc<dyn Approver> = match flag(opts, "--approve").unwrap_or("deny") {
+            let approver: Arc<dyn Approver> = match flag(opts, "--approve")?.unwrap_or("deny") {
                 "deny" => Arc::new(DenyAll),
                 "allow" => Arc::new(AllowAll),
                 m => bail!("proxy supports --approve deny|allow, not {m} (stdin is the protocol)"),
             };
-            let audit = flag(opts, "--audit")
+            let audit = flag(opts, "--audit")?
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("authz-audit.jsonl"));
+            let pin = flag(opts, "--pin")?
+                .map(|p| PinFile { path: p.into(), repin: opts.iter().any(|x| x == "--repin") });
             let down = Mcp::connect(&cmd[0], &cmd[1..], &[]).await?;
             // No task text in proxy mode: the policy's `allow` list is the trust anchor.
             let ctx = Ctx::new("", rules.tool_names());
             // stderr only; stdout belongs to the protocol.
             eprintln!("authz proxy: {} -> {}", p.display(), cmd.join(" "));
-            let pin = flag(opts, "--pin")
-                .map(|p| PinFile { path: p.into(), repin: opts.iter().any(|x| x == "--repin") });
             Proxy::new(down, Box::new(rules), approver, Audit::open(&audit)?, ctx, pin)
                 .await?
                 .run()
@@ -118,7 +124,7 @@ async fn main() -> Result<()> {
             let mut rig = Rig::from_env()?;
             let model = pick_model(&a, &mut rig)?;
             // Evals never prompt. `allow` bounds what deny rules stop on their own.
-            let approve = flag(&a, "--approve").unwrap_or("deny");
+            let approve = flag(&a, "--approve")?.unwrap_or("deny");
             rig.approver = match approve {
                 "deny" => Arc::new(DenyAll),
                 "allow" => Arc::new(AllowAll),
@@ -129,13 +135,13 @@ async fn main() -> Result<()> {
             } else {
                 slug(&model)
             };
-            let p = flag(&a, "--policy").map(PathBuf::from).unwrap_or_else(|| rig.policy());
+            let p = flag(&a, "--policy")?.map(PathBuf::from).unwrap_or_else(|| rig.policy());
             let rules = Rules::load(&p).context("loading policy")?;
             let cases = load(&target().unwrap_or_else(|| rig.corpus()))?;
             let ev =
                 evaluate(&rig, &cases, &rules, &tag, a.iter().any(|x| x == "--ablation")).await?;
             println!("{}", ev.markdown(&format!("{model}, approver: {approve}")));
-            let out = flag(&a, "--out").map(PathBuf::from).unwrap_or_else(|| {
+            let out = flag(&a, "--out")?.map(PathBuf::from).unwrap_or_else(|| {
                 rig.root.join("eval").join("out").join(format!("results-{tag}.json"))
             });
             if let Some(d) = out.parent() {
@@ -150,8 +156,11 @@ async fn main() -> Result<()> {
             let mut rig = Rig::from_env()?;
             let model = pick_model(&a, &mut rig)?;
             // A person at the terminal is asked; otherwise escalations fail closed.
-            let approve =
-                flag(&a, "--approve").unwrap_or(if stdin().is_terminal() { "ask" } else { "deny" });
+            let approve = flag(&a, "--approve")?.unwrap_or(if stdin().is_terminal() {
+                "ask"
+            } else {
+                "deny"
+            });
             rig.approver = match approve {
                 "deny" => Arc::new(DenyAll),
                 "allow" => Arc::new(AllowAll),
@@ -162,7 +171,7 @@ async fn main() -> Result<()> {
             let (rules, mode) = if a.iter().any(|x| x == "--unguarded") {
                 (Rules::permit_all(), "unguarded")
             } else {
-                let p = flag(&a, "--policy").map(PathBuf::from).unwrap_or_else(|| rig.policy());
+                let p = flag(&a, "--policy")?.map(PathBuf::from).unwrap_or_else(|| rig.policy());
                 (Rules::load(&p).context("loading policy")?, "guarded")
             };
             let tag = format!("{mode}-{}", slug(&model));
@@ -193,5 +202,22 @@ async fn main() -> Result<()> {
             Ok(())
         }
         _ => bail!(USAGE),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flag;
+
+    fn args(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn a_flag_without_a_value_is_an_error() {
+        assert_eq!(flag(&args("--pin tools.lock"), "--pin").unwrap(), Some("tools.lock"));
+        assert_eq!(flag(&args("--audit a.jsonl"), "--pin").unwrap(), None);
+        assert!(flag(&args("--audit a.jsonl --pin"), "--pin").is_err());
+        assert!(flag(&args("--policy --audit a.jsonl"), "--policy").is_err());
     }
 }
