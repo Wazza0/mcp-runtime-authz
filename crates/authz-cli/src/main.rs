@@ -201,7 +201,12 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!(USAGE),
+        Some("help" | "--help" | "-h") => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        Some(other) => bail!("unknown command `{other}`\n{USAGE}"),
+        None => bail!(USAGE),
     }
 }
 
