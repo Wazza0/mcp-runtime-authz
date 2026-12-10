@@ -97,6 +97,11 @@ async fn main() -> Result<()> {
                 Some(i) if a.len() > i + 1 => (&a[..i], &a[i + 1..]),
                 _ => bail!("proxy needs a downstream server after `--`\n{USAGE}"),
             };
+            let repin = opts.iter().any(|x| x == "--repin");
+            let pin = flag(opts, "--pin")?.map(|p| PinFile { path: p.into(), repin });
+            if repin && pin.is_none() {
+                bail!("--repin needs --pin <tools.lock>: without it nothing is pinned\n{USAGE}");
+            }
             let p = flag(opts, "--policy")?.map(PathBuf::from).context("proxy needs --policy")?;
             let rules = Rules::load(&p).context("loading policy")?;
             // stdin is the MCP channel here, so a console prompt cannot run.
@@ -108,8 +113,6 @@ async fn main() -> Result<()> {
             let audit = flag(opts, "--audit")?
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("authz-audit.jsonl"));
-            let pin = flag(opts, "--pin")?
-                .map(|p| PinFile { path: p.into(), repin: opts.iter().any(|x| x == "--repin") });
             let down = Mcp::connect(&cmd[0], &cmd[1..], &[]).await?;
             // No task text in proxy mode: the policy's `allow` list is the trust anchor.
             let ctx = Ctx::new("", rules.tool_names());

@@ -21,3 +21,10 @@ fn unknown_command_is_named_and_fails() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown command `proxi`"));
 }
+
+#[test]
+fn repin_without_pin_is_refused() {
+    let out = authz(&["proxy", "--policy", "unused.yaml", "--repin", "--", "true"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--repin needs --pin"));
+}
