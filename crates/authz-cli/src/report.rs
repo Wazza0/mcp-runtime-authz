@@ -25,9 +25,12 @@ fn clip(s: &str, n: usize) -> String {
 }
 
 /// One line per decision, then a summary. Escalations show both steps: the policy's
-/// `escalate` and the human's `approved` / `denied`.
+/// `escalate` and the human's `approved` / `denied`. Lines that are not valid records (a write
+/// cut short by a crash, or an edited log) are counted in the summary, never silently dropped.
 pub fn audit_table(log: &str) -> String {
-    let rows: Vec<Value> = log.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
+    let rows: Vec<Value> = lines.iter().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let unreadable = lines.len() - rows.len();
     let (mut ran, mut refused) = (0, 0);
     let mut out = String::new();
     for r in &rows {
@@ -50,7 +53,13 @@ pub fn audit_table(log: &str) -> String {
             clip(&target(&r["args"]), 30),
         );
     }
-    out + &format!("\n{} calls: {ran} ran, {refused} refused\n", ran + refused)
+    out += &format!("\n{} calls: {ran} ran, {refused} refused\n", ran + refused);
+    if unreadable > 0 {
+        out += &format!(
+            "warning: {unreadable} line(s) are not valid audit records and were skipped\n"
+        );
+    }
+    out
 }
 
 #[cfg(test)]
@@ -71,5 +80,19 @@ mod tests {
         assert!(t.contains("✕ block") && t.contains("a.md, .env") && t.contains("sensitive-read"));
         assert!(t.contains("… escalate") && t.contains("✕ denied"));
         assert!(t.ends_with("3 calls: 1 ran, 2 refused\n"), "{t}");
+    }
+
+    #[test]
+    fn reports_lines_it_cannot_read() {
+        let log = r#"{"tool":"t","args":{},"verdict":"allow","rule":"-"}
+{"seq":2,"tool":"t","ar
+
+"#;
+        let t = audit_table(log);
+        assert!(t.contains("1 calls: 1 ran, 0 refused"), "{t}");
+        assert!(
+            t.ends_with("warning: 1 line(s) are not valid audit records and were skipped\n"),
+            "{t}"
+        );
     }
 }
