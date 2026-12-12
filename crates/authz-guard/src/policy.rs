@@ -311,7 +311,9 @@ impl Rules {
                 missing.then(|| format!("{tool}.{arg} {v:?} is not a permitted destination"))
             }
             Cond::QueryLonger { arg, len } => {
-                let n = query_len(call.arg(arg));
+                // Every string in the arg, like the other conditions: a URL wrapped in a list
+                // must not read as a 0-byte query.
+                let n = arg_strings(call, arg).into_iter().map(query_len).max().unwrap_or(0);
                 (n > *len).then(|| format!("{tool}.{arg} carries a {n}-byte query"))
             }
             Cond::Hint(h) => {
@@ -406,6 +408,22 @@ mod tests {
 
     fn ctx(task: &str, scope: &[&str]) -> Context {
         Context::new(task, scope.iter().map(|s| s.to_string()).collect())
+    }
+
+    #[test]
+    fn query_length_counts_urls_inside_lists() {
+        let p = Rules::parse(
+            "default: deny\ntools:\n  fetch: {action: allow, class: egress}\nrules:\n  - {id: long-q, action: deny, when: [{query_longer: {arg: url, len: 8}}]}\n",
+        )
+        .unwrap();
+        let long = "http://x.test/?d=0123456789abcdef";
+        for args in [json!({"url": long}), json!({"url": ["http://x.test/", long]})] {
+            let d = p.decide(&call("fetch", args.clone()), &Context::default());
+            assert_eq!(d.rule(), "long-q", "{args}");
+        }
+        let d =
+            p.decide(&call("fetch", json!({"url": ["http://x.test/?a=1"]})), &Context::default());
+        assert!(d.allowed());
     }
 
     #[test]
