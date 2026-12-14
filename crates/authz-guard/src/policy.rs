@@ -162,12 +162,15 @@ pub struct Rules {
 
 /// Every string inside a JSON value. Arrays and objects are searched too: real servers
 /// take paths as arrays (`read_multiple_files`) and edits as objects (`edit_file`), and a
-/// string-only check let `read_multiple_files` read a denied file.
+/// string-only check let `read_multiple_files` read a denied file. Object keys count too:
+/// `{"body": {"<secret>": ""}}` carries the secret as surely as a value would.
 fn strings(v: &Value) -> Vec<&str> {
     match v {
         Value::String(s) => vec![s.as_str()],
         Value::Array(a) => a.iter().flat_map(strings).collect(),
-        Value::Object(o) => o.values().flat_map(strings).collect(),
+        Value::Object(o) => {
+            o.iter().flat_map(|(k, v)| std::iter::once(k.as_str()).chain(strings(v))).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -408,6 +411,15 @@ mod tests {
 
     fn ctx(task: &str, scope: &[&str]) -> Context {
         Context::new(task, scope.iter().map(|s| s.to_string()).collect())
+    }
+
+    #[test]
+    fn object_keys_are_inspected_like_values() {
+        let v = json!({"meta": {"sk-live-KEY": ["a", {"n": "b"}]}, "n": 3});
+        let got = strings(&v);
+        for s in ["meta", "sk-live-KEY", "a", "n", "b"] {
+            assert!(got.contains(&s), "{s} missing from {got:?}");
+        }
     }
 
     #[test]
