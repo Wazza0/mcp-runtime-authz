@@ -34,7 +34,8 @@ impl Approver for AllowAll {
 
 /// Control characters (ANSI escapes, carriage returns) shown escaped, so text from the model
 /// or a server cannot redraw the terminal and make the prompt misstate what is being approved.
-fn printable(s: &str) -> String {
+/// Also used by `authz audit`, which prints logged calls.
+pub fn printable(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { c.escape_default().to_string() } else { c.into() })
         .collect()

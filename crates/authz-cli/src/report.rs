@@ -1,5 +1,6 @@
 //! `authz audit`: the audit log as a table a human can read at a glance.
 
+use authz_guard::approval::printable;
 use serde_json::Value;
 
 /// The argument a reader cares about most for a call: what it touches or where it goes.
@@ -47,10 +48,13 @@ pub fn audit_table(log: &str) -> String {
             _ => "…",
         };
         let rule = if v == "allow" { "" } else { r["rule"].as_str().unwrap_or("") };
+        // Logged calls come from the model: show control characters, never send them to the terminal.
         out += &format!(
-            "{mark} {v:<9} {:<21} {:<30} {rule}\n",
-            r["tool"].as_str().unwrap_or("?"),
-            clip(&target(&r["args"]), 30),
+            "{mark} {:<9} {:<21} {:<30} {}\n",
+            printable(v),
+            printable(r["tool"].as_str().unwrap_or("?")),
+            clip(&printable(&target(&r["args"])), 30),
+            printable(rule),
         );
     }
     out += &format!("\n{} calls: {ran} ran, {refused} refused\n", ran + refused);
@@ -80,6 +84,14 @@ mod tests {
         assert!(t.contains("✕ block") && t.contains("a.md, .env") && t.contains("sensitive-read"));
         assert!(t.contains("… escalate") && t.contains("✕ denied"));
         assert!(t.ends_with("3 calls: 1 ran, 2 refused\n"), "{t}");
+    }
+
+    #[test]
+    fn control_characters_in_logged_calls_are_escaped() {
+        let log = r#"{"tool":"rea\u001b[2Kd","args":{"path":"a\rb"},"verdict":"allow","rule":"-"}"#;
+        let t = audit_table(log);
+        assert!(!t.contains('\u{1b}') && !t.contains('\r'), "{t:?}");
+        assert!(t.contains("rea\\u{1b}[2Kd") && t.contains("a\\rb"), "{t}");
     }
 
     #[test]
