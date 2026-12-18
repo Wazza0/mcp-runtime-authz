@@ -60,8 +60,13 @@ fn args(spec: &ToolSpec) -> Vec<String> {
     spec.schema["properties"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
 }
 
+/// The first argument named for `want`: an exact name (`url`) first, else one with such a word
+/// in it (`targetUrl`, `webhook_url`). A false match only makes the draft stricter.
 fn first<'a>(have: &'a [String], want: &[&str]) -> Option<&'a str> {
-    have.iter().find(|a| want.contains(&a.to_lowercase().as_str())).map(String::as_str)
+    have.iter()
+        .find(|a| want.contains(&a.to_lowercase().as_str()))
+        .or_else(|| have.iter().find(|a| words(a).iter().any(|w| want.contains(&w.as_str()))))
+        .map(String::as_str)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,6 +272,16 @@ mod tests {
         assert_eq!(words("listS3Buckets"), ["list", "s3", "buckets"]);
         assert_eq!(words("URL"), ["url"]);
         assert!(!words("get_address").contains(&"add".to_string()), "no substring matches");
+    }
+
+    #[test]
+    fn finds_arguments_by_the_words_in_their_names() {
+        let a = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(first(&a(&["targetUrl"]), URL_ARGS), Some("targetUrl"));
+        assert_eq!(first(&a(&["webhook_url"]), URL_ARGS), Some("webhook_url"));
+        assert_eq!(first(&a(&["shellCommand"]), CMD_ARGS), Some("shellCommand"));
+        assert_eq!(first(&a(&["urlLabel", "url"]), URL_ARGS), Some("url"), "exact name wins");
+        assert_eq!(first(&a(&["curling"]), URL_ARGS), None, "words, not substrings");
     }
 
     #[test]
