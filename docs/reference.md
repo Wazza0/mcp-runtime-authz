@@ -21,7 +21,7 @@ server. Every `tools/call` is decided by the policy before it reaches the downst
 | `--audit <file>` | Where to append the audit log. Default `authz-audit.jsonl`. |
 | `--approve deny\|allow` | What happens to escalated calls. Default `deny`. stdin carries the MCP protocol, so the proxy cannot ask a person. |
 | `--pin <file>` | Enable [tool pinning](#pin-file) with this lock file. |
-| `--repin` | Accept the server's current tools as the new pins. |
+| `--repin` | Accept the server's current tools as the new pins. Requires `--pin`. |
 
 **Input:** MCP requests from the client. **Output:** MCP responses. An allowed call returns the
 downstream result unchanged. A refused call returns a tool error whose text is
@@ -43,7 +43,9 @@ draft is loaded as a policy before it is written; an existing `--out` file is ne
 authz audit <audit.jsonl>
 ```
 
-Prints the audit log as a table, one line per decision, then `N calls: R ran, F refused`.
+Prints the audit log as a table, one line per decision, then `N calls: R ran, F refused`. Lines
+that are not valid records (a write cut short by a crash, or an edited log) are counted in a final
+`warning:` line rather than skipped silently.
 
 ### `authz run` and `authz eval`
 
@@ -137,7 +139,7 @@ call is refused.
 
 | field | meaning |
 | --- | --- |
-| `seq` | Sequence number within the session (the `audit #<n>` in refusals). |
+| `seq` | Sequence number, continuing from the last record when the file already exists (the `audit #<n>` in refusals). |
 | `ts` | Unix time, milliseconds. |
 | `tool`, `args` | The call as proposed. |
 | `verdict` | `allow`, `block`, `escalate`, then `approved` / `denied` for escalations. |
@@ -152,4 +154,5 @@ JSON: `{"tools": {"<tool name>": "sha256:<hex>"}}`. The fingerprint covers the t
 description, input and output schema, and annotations. On a run with `--pin`, a missing file is
 created from the current tools. A tool whose fingerprint differs, or that is not in the file, is
 left out of `tools/list` and refused if called, with `rule` `tool-changed` or `tool-new`.
-`--repin` rewrites the file from the current tools.
+`--repin` rewrites the file from the current tools. The file is written to a temporary file and
+renamed into place, so a crash never leaves it half-written.

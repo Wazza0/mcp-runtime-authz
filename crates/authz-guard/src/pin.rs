@@ -57,9 +57,15 @@ impl Pins {
         ))
     }
 
+    /// Writes a sibling temp file, then renames it over `p`, so a crash mid-write never
+    /// leaves a truncated pin file that would stop the proxy from starting.
     pub fn save(&self, p: &Path) -> Result<()> {
-        fs::write(p, serde_json::to_string_pretty(self)? + "\n")
-            .with_context(|| p.display().to_string())
+        let mut tmp = p.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = Path::new(&tmp);
+        fs::write(tmp, serde_json::to_string_pretty(self)? + "\n")
+            .with_context(|| tmp.display().to_string())?;
+        fs::rename(tmp, p).with_context(|| p.display().to_string())
     }
 
     /// None when the tool matches what was pinned.
@@ -95,5 +101,24 @@ mod tests {
         assert_eq!(pins.drift("read", &fingerprint(&same)), None);
         assert_eq!(pins.drift("read", &fingerprint(&edited)), Some(Drift::Changed));
         assert_eq!(pins.drift("upload", &fingerprint(&tool("upload", ""))), Some(Drift::New));
+    }
+
+    #[test]
+    fn load_round_trips_and_rejects_garbage() {
+        let dir = std::env::temp_dir().join(format!("authz-pin-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("pins.json");
+        let _ = fs::remove_file(&p);
+        assert_eq!(Pins::load(&p).unwrap(), None, "a missing pin file means nothing is pinned yet");
+
+        let pins = Pins::of(&[tool("read", "Read a file."), tool("write", "Write a file.")]);
+        pins.save(&p).unwrap();
+        assert_eq!(Pins::load(&p).unwrap(), Some(pins));
+        assert!(!dir.join("pins.json.tmp").exists(), "save leaves no temp file behind");
+
+        fs::write(&p, "not json").unwrap();
+        let err = format!("{:#}", Pins::load(&p).unwrap_err());
+        assert!(err.contains("not a pin file"), "{err}");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -28,12 +28,17 @@ impl Mcp {
         args: &[String],
         env: &[(String, String)],
     ) -> Result<Self> {
+        let name = program.as_ref().to_string_lossy().into_owned();
         let mut cmd = Command::new(program);
         cmd.args(args);
         for (k, v) in env {
             cmd.env(k, v);
         }
-        let svc = ().serve(TokioChildProcess::new(cmd)?).await.context("mcp handshake")?;
+        let child =
+            TokioChildProcess::new(cmd).with_context(|| format!("starting MCP server `{name}`"))?;
+        let svc = ().serve(child).await.with_context(|| {
+            format!("MCP handshake with `{name}` failed: is it an MCP server speaking stdio?")
+        })?;
         Ok(Self { svc })
     }
 

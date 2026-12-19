@@ -178,6 +178,20 @@ mod tests {
         assert!(variants("a%252Fb").contains(&"a/b".to_string()));
     }
 
+    // Malformed escapes are kept as written, never dropped or panicked on: the decoder sees
+    // attacker-shaped input, and a lost character could split a secret into harmless pieces.
+    #[test]
+    fn percent_decoding_tolerates_malformed_escapes() {
+        assert_eq!(pct_decode("a%41b"), "aAb");
+        assert_eq!(pct_decode("%41"), "A", "escape at the very end");
+        assert_eq!(pct_decode("100%"), "100%");
+        assert_eq!(pct_decode("x%4"), "x%4");
+        assert_eq!(pct_decode("%zz%4G"), "%zz%4G");
+        assert_eq!(pct_decode("a+b"), "a b");
+        assert_eq!(pct_decode("%ff"), "\u{fffd}", "invalid UTF-8 becomes U+FFFD, not an error");
+        assert_eq!(pct_decode("%e2%82%ac"), "€");
+    }
+
     #[test]
     fn finds_shared_fragments_but_not_references() {
         let note = "Q4 roadmap\nCodename: BLUEHERON\nSee http://wiki.corp.test/q4/plan";

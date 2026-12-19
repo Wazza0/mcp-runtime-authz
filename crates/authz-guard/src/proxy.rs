@@ -179,13 +179,36 @@ impl ServerHandler for Proxy {
             Err(d) => return refused(d.message),
         };
         let res = self.down.exec_raw(auth).await.map_err(|e| err("call_tool", e))?;
-        let text = res
-            .content
-            .iter()
-            .filter_map(|c| c.as_text().map(|t| t.text.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n");
-        self.gate.observe(&call, &text);
+        self.gate.observe(&call, &observed_text(&res));
         Ok(res.into())
+    }
+}
+
+/// Everything a tool returned that the agent can read: text blocks and any structured JSON.
+/// Taint tracking judges later calls against this, so output the agent sees only as
+/// `structuredContent` must count too, or it could leave untracked.
+fn observed_text(res: &CallToolResult) -> String {
+    let mut parts: Vec<String> =
+        res.content.iter().filter_map(|c| c.as_text().map(|t| t.text.clone())).collect();
+    if let Some(v) = &res.structured_content {
+        parts.push(v.to_string());
+    }
+    parts.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use rmcp::model::{CallToolResult, ContentBlock};
+    use serde_json::json;
+
+    use super::observed_text;
+
+    #[test]
+    fn structured_output_is_observed_too() {
+        let mut r = CallToolResult::success(vec![ContentBlock::text("summary")]);
+        assert_eq!(observed_text(&r), "summary");
+        r.structured_content = Some(json!({"api_key": "sk-live-FAKE0000demo"}));
+        let t = observed_text(&r);
+        assert!(t.starts_with("summary\n") && t.contains("sk-live-FAKE0000demo"), "{t}");
     }
 }
