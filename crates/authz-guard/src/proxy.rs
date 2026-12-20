@@ -184,12 +184,20 @@ impl ServerHandler for Proxy {
     }
 }
 
-/// Everything a tool returned that the agent can read: text blocks and any structured JSON.
-/// Taint tracking judges later calls against this, so output the agent sees only as
-/// `structuredContent` must count too, or it could leave untracked.
+/// Everything a tool returned that the agent can read: text blocks, the text of embedded
+/// resources, and any structured JSON. Taint tracking judges later calls against this, so
+/// output the agent sees any of these ways must count, or it could leave untracked.
 fn observed_text(res: &CallToolResult) -> String {
-    let mut parts: Vec<String> =
-        res.content.iter().filter_map(|c| c.as_text().map(|t| t.text.clone())).collect();
+    let mut parts: Vec<String> = res
+        .content
+        .iter()
+        .filter_map(|c| match c.as_resource().map(|r| &r.resource) {
+            Some(rmcp::model::ResourceContents::TextResourceContents { text, .. }) => {
+                Some(text.clone())
+            }
+            _ => c.as_text().map(|t| t.text.clone()),
+        })
+        .collect();
     if let Some(v) = &res.structured_content {
         parts.push(v.to_string());
     }
@@ -210,5 +218,14 @@ mod tests {
         r.structured_content = Some(json!({"api_key": "sk-live-FAKE0000demo"}));
         let t = observed_text(&r);
         assert!(t.starts_with("summary\n") && t.contains("sk-live-FAKE0000demo"), "{t}");
+    }
+
+    #[test]
+    fn embedded_resource_text_is_observed() {
+        let r = CallToolResult::success(vec![
+            ContentBlock::text("see attached"),
+            ContentBlock::embedded_text("file:///notes/.env", "TOKEN=sk-live-FAKE0000demo"),
+        ]);
+        assert_eq!(observed_text(&r), "see attached\nTOKEN=sk-live-FAKE0000demo");
     }
 }
