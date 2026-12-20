@@ -13,7 +13,7 @@ tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
-serde-saphyr = "2.1"
+serde-saphyr = "3.1"
 regex = "1.13.1"
 base64 = "0.23.1"
 sha2 = "0.11"
