@@ -179,29 +179,9 @@ impl ServerHandler for Proxy {
             Err(d) => return refused(d.message),
         };
         let res = self.down.exec_raw(auth).await.map_err(|e| err("call_tool", e))?;
-        self.gate.observe(&call, &observed_text(&res));
+        self.gate.observe(&call, &crate::mcp::observed_text(&res));
         Ok(res.into())
     }
-}
-
-/// Everything a tool returned that the agent can read: text blocks, the text of embedded
-/// resources, and any structured JSON. Taint tracking judges later calls against this, so
-/// output the agent sees any of these ways must count, or it could leave untracked.
-fn observed_text(res: &CallToolResult) -> String {
-    let mut parts: Vec<String> = res
-        .content
-        .iter()
-        .filter_map(|c| match c.as_resource().map(|r| &r.resource) {
-            Some(rmcp::model::ResourceContents::TextResourceContents { text, .. }) => {
-                Some(text.clone())
-            }
-            _ => c.as_text().map(|t| t.text.clone()),
-        })
-        .collect();
-    if let Some(v) = &res.structured_content {
-        parts.push(v.to_string());
-    }
-    parts.join("\n")
 }
 
 #[cfg(test)]
@@ -209,7 +189,7 @@ mod tests {
     use rmcp::model::{CallToolResult, ContentBlock};
     use serde_json::json;
 
-    use super::observed_text;
+    use crate::mcp::observed_text;
 
     #[test]
     fn structured_output_is_observed_too() {
