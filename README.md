@@ -280,8 +280,8 @@ only `token.rs` can mint (`tests/ui/forge_token.rs`, E0451). `authorize` returns
 `Escalation` for human review (`tests/ui/forge_escalation.rs`, E0451); a deny is a different type
 with no path to execution. The unguarded baseline is the same path with an allow-everything policy.
 
-**Taint tracking.** Output of tools the policy labels (e.g. `taint: private`) is recorded by the
-guard, never the model. A later argument that shares a run of at least `min` characters with it,
+**Taint tracking.** Output of tools the policy labels (e.g. `taint: private`), whether text,
+embedded resources or structured content, is recorded by the guard, never the model. A later argument that shares a run of at least `min` characters with it,
 after decoding, carries that data. A URL's host counts too, unless the source itself names that
 host; a URL copied whole from a source is a link being followed, not a leak.
 

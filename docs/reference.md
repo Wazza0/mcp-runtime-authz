@@ -99,12 +99,12 @@ rules:                        # can only restrict; see Evaluation
 | --- | --- | --- |
 | `action` | `allow`, `deny`, `escalate` | The tool's base verdict before rules. |
 | `class` | `read`, `write`, `egress`, `exec` | Risk class used by rule selectors. |
-| `taint` | any label (optional) | Record this tool's output under this label for `carries_taint`. |
+| `taint` | any label (optional) | Record this tool's output under this label for `carries_taint`: its text, the text of any embedded resources, and its `structuredContent`. |
 
 ### Conditions
 
-String values are percent-decoded (twice) and base64-decoded before matching, and arrays and
-objects are searched.
+String values are percent-decoded (twice) and base64-decoded before matching. Arrays and objects
+are searched at any depth, object keys included.
 
 | condition | holds when |
 | --- | --- |
