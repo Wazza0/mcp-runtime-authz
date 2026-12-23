@@ -91,10 +91,14 @@ fn host_of(authority: &str) -> String {
 /// Every host each URL in `s` could mean. URL parsers disagree on `\` (browsers read it as
 /// `/`, some HTTP libraries keep it in the authority), so an ambiguous URL yields the host
 /// under each reading, and a caller checking "is this host allowed?" must check them all.
-/// `http://ok.test:x@evil.test/` is evil.test, not ok.test.
+/// `http://ok.test:x@evil.test/` is evil.test, not ok.test. WHATWG parsers and Python's
+/// urllib delete tabs and newlines anywhere in a URL first, so `http://ok.test<TAB>@evil.test/`
+/// is evil.test too: the text is also read with them removed.
 pub fn hosts(s: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for c in URL_AUTHORITY.captures_iter(s) {
+    let stripped: String = s.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    let readings = if stripped == s { vec![s] } else { vec![s, stripped.as_str()] };
+    for c in readings.into_iter().flat_map(|r| URL_AUTHORITY.captures_iter(r)) {
         let whole = &c[1];
         let whatwg = whole.split('\\').next().unwrap_or_default();
         for h in [host_of(whole), host_of(whatwg)] {
@@ -218,6 +222,10 @@ mod tests {
         assert_eq!(hosts("https://Docs.TEST:8443/a"), ["docs.test"]);
         assert_eq!(hosts("http://[::1]:8080/x"), ["[::1]"]);
         assert_eq!(hosts("http://evil.test./"), ["evil.test"]);
+        let tab = hosts("http://ok.test\t@evil.test/x");
+        assert!(tab.contains(&"evil.test".into()), "tab deleted before parsing: {tab:?}");
+        let nl = hosts("http://ok.test\n.evil.test/");
+        assert!(nl.contains(&"ok.test.evil.test".into()), "newline deleted: {nl:?}");
         let both = hosts(r"http://evil.test\@ok.test/");
         assert!(both.contains(&"evil.test".into()) && both.contains(&"ok.test".into()), "{both:?}");
         let note = "Codename: BLUEHERON. Wiki: http://wiki.corp.test/plan";
