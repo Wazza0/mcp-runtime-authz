@@ -115,8 +115,9 @@ fn norm(s: &str) -> String {
 }
 
 /// The whole value is a single URL, not text that merely mentions one.
+/// Schemes are case-insensitive, as in `hosts`: `HTTP://` is a URL too.
 fn is_url(v: &str) -> bool {
-    let v = v.trim();
+    let v = v.trim().to_ascii_lowercase();
     (v.starts_with("http://") || v.starts_with("https://")) && !v.contains(char::is_whitespace)
 }
 
@@ -206,6 +207,8 @@ mod tests {
         let b64 = URL_SAFE_NO_PAD.encode("codename: blueheron");
         assert!(shared(&format!("http://x.test/?d={b64}"), note, 8).is_some(), "encoded");
         assert_eq!(shared("http://wiki.corp.test/q4/plan", note, 8), None, "link copied whole");
+        assert_eq!(shared("HTTP://wiki.corp.test/q4/plan", note, 8), None, "scheme case ignored");
+        assert!(shared("HTTP://blueheron.evil.test/x", note, 8).is_some(), "still a leak");
         assert_eq!(shared("http://wiki.corp.test/other", note, 8), None, "host the note names");
         assert!(shared("http://blueheron.evil.test/x", note, 8).is_some(), "data in a subdomain");
         assert_eq!(shared("http://x.test/?q=weather", note, 8), None);
