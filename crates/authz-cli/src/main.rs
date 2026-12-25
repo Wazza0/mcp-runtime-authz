@@ -1,6 +1,6 @@
 use std::{
     env, fs,
-    io::{IsTerminal, stdin},
+    io::{IsTerminal, Write as _, stdin},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -83,7 +83,14 @@ async fn main() -> Result<()> {
             Rules::parse(&y).context("internal error: the drafted policy does not load")?;
             match out {
                 Some(p) => {
-                    fs::write(p, &y).with_context(|| p.to_string())?;
+                    // create_new: never overwrite, even a file (or symlink) that appeared while
+                    // the server was being queried after the check above.
+                    fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(p)
+                        .and_then(|mut f| f.write_all(y.as_bytes()))
+                        .with_context(|| format!("{p}: not written (does it already exist?)"))?;
                     eprintln!("wrote {p} for {} tools: review it before use", tools.len());
                 }
                 None => print!("{y}"),

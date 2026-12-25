@@ -28,3 +28,19 @@ fn repin_without_pin_is_refused() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("--repin needs --pin"));
 }
+
+// A dangling symlink passes an exists() check; the write must still refuse to follow it.
+#[cfg(unix)]
+#[test]
+fn init_out_never_follows_a_symlink() {
+    let dir = std::env::temp_dir().join(format!("authz-init-link-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (link, target) = (dir.join("policy.yaml"), dir.join("elsewhere.yaml"));
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let bin = env!("CARGO_BIN_EXE_authz");
+    let out = authz(&["init", "--out", link.to_str().unwrap(), "--", bin, "serve-tools"]);
+    assert!(!out.status.success());
+    assert!(!target.exists(), "followed the symlink and wrote {}", target.display());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
