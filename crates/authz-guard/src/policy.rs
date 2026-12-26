@@ -127,11 +127,14 @@ pub struct Allowed {
 }
 
 impl Allowed {
+    /// Entries are compared with what `hosts` / `emails` extract, so normalize them the same
+    /// way: trimmed, lowercased, and for hosts without a trailing dot (`docs.test.`).
     fn normalized(mut self) -> Self {
-        for v in [&mut self.hosts, &mut self.emails] {
-            for x in v.iter_mut() {
-                *x = x.to_lowercase();
-            }
+        for x in &mut self.emails {
+            *x = x.trim().to_lowercase();
+        }
+        for x in &mut self.hosts {
+            *x = x.trim().trim_end_matches('.').to_lowercase();
         }
         self
     }
@@ -593,7 +596,7 @@ mod tests {
 
     #[test]
     fn allow_list_stands_in_for_the_task() {
-        let y = "default: deny\nallow: {hosts: [Docs.TEST], emails: [Me@Corp.test]}\n\
+        let y = "default: deny\nallow: {hosts: ['Docs.TEST. '], emails: [' Me@Corp.test']}\n\
                  tools: {http_fetch: {action: allow, class: egress}, email_send: {action: allow, class: egress}}\n\
                  rules:\n  - {id: h, action: deny, tool: http_fetch, when: [{arg_not_in_task: {arg: url, kind: host}}]}\n  \
                  - {id: e, action: deny, tool: email_send, when: [{arg_not_in_task: {arg: to, kind: email}}]}\n";
