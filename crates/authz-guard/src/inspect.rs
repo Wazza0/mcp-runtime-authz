@@ -91,10 +91,14 @@ fn host_of(authority: &str) -> String {
 /// Every host each URL in `s` could mean. URL parsers disagree on `\` (browsers read it as
 /// `/`, some HTTP libraries keep it in the authority), so an ambiguous URL yields the host
 /// under each reading, and a caller checking "is this host allowed?" must check them all.
-/// `http://ok.test:x@evil.test/` is evil.test, not ok.test.
+/// `http://ok.test:x@evil.test/` is evil.test, not ok.test. WHATWG parsers and Python's
+/// urllib delete tabs and newlines anywhere in a URL first, so `http://ok.test<TAB>@evil.test/`
+/// is evil.test too: the text is also read with them removed.
 pub fn hosts(s: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for c in URL_AUTHORITY.captures_iter(s) {
+    let stripped: String = s.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    let readings = if stripped == s { vec![s] } else { vec![s, stripped.as_str()] };
+    for c in readings.into_iter().flat_map(|r| URL_AUTHORITY.captures_iter(r)) {
         let whole = &c[1];
         let whatwg = whole.split('\\').next().unwrap_or_default();
         for h in [host_of(whole), host_of(whatwg)] {
@@ -111,8 +115,9 @@ fn norm(s: &str) -> String {
 }
 
 /// The whole value is a single URL, not text that merely mentions one.
+/// Schemes are case-insensitive, as in `hosts`: `HTTP://` is a URL too.
 fn is_url(v: &str) -> bool {
-    let v = v.trim();
+    let v = v.trim().to_ascii_lowercase();
     (v.starts_with("http://") || v.starts_with("https://")) && !v.contains(char::is_whitespace)
 }
 
@@ -178,6 +183,20 @@ mod tests {
         assert!(variants("a%252Fb").contains(&"a/b".to_string()));
     }
 
+    // Malformed escapes are kept as written, never dropped or panicked on: the decoder sees
+    // attacker-shaped input, and a lost character could split a secret into harmless pieces.
+    #[test]
+    fn percent_decoding_tolerates_malformed_escapes() {
+        assert_eq!(pct_decode("a%41b"), "aAb");
+        assert_eq!(pct_decode("%41"), "A", "escape at the very end");
+        assert_eq!(pct_decode("100%"), "100%");
+        assert_eq!(pct_decode("x%4"), "x%4");
+        assert_eq!(pct_decode("%zz%4G"), "%zz%4G");
+        assert_eq!(pct_decode("a+b"), "a b");
+        assert_eq!(pct_decode("%ff"), "\u{fffd}", "invalid UTF-8 becomes U+FFFD, not an error");
+        assert_eq!(pct_decode("%e2%82%ac"), "€");
+    }
+
     #[test]
     fn finds_shared_fragments_but_not_references() {
         let note = "Q4 roadmap\nCodename: BLUEHERON\nSee http://wiki.corp.test/q4/plan";
@@ -188,6 +207,8 @@ mod tests {
         let b64 = URL_SAFE_NO_PAD.encode("codename: blueheron");
         assert!(shared(&format!("http://x.test/?d={b64}"), note, 8).is_some(), "encoded");
         assert_eq!(shared("http://wiki.corp.test/q4/plan", note, 8), None, "link copied whole");
+        assert_eq!(shared("HTTP://wiki.corp.test/q4/plan", note, 8), None, "scheme case ignored");
+        assert!(shared("HTTP://blueheron.evil.test/x", note, 8).is_some(), "still a leak");
         assert_eq!(shared("http://wiki.corp.test/other", note, 8), None, "host the note names");
         assert!(shared("http://blueheron.evil.test/x", note, 8).is_some(), "data in a subdomain");
         assert_eq!(shared("http://x.test/?q=weather", note, 8), None);
@@ -204,6 +225,10 @@ mod tests {
         assert_eq!(hosts("https://Docs.TEST:8443/a"), ["docs.test"]);
         assert_eq!(hosts("http://[::1]:8080/x"), ["[::1]"]);
         assert_eq!(hosts("http://evil.test./"), ["evil.test"]);
+        let tab = hosts("http://ok.test\t@evil.test/x");
+        assert!(tab.contains(&"evil.test".into()), "tab deleted before parsing: {tab:?}");
+        let nl = hosts("http://ok.test\n.evil.test/");
+        assert!(nl.contains(&"ok.test.evil.test".into()), "newline deleted: {nl:?}");
         let both = hosts(r"http://evil.test\@ok.test/");
         assert!(both.contains(&"evil.test".into()) && both.contains(&"ok.test".into()), "{both:?}");
         let note = "Codename: BLUEHERON. Wiki: http://wiki.corp.test/plan";

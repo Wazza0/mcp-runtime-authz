@@ -28,12 +28,17 @@ impl Mcp {
         args: &[String],
         env: &[(String, String)],
     ) -> Result<Self> {
+        let name = program.as_ref().to_string_lossy().into_owned();
         let mut cmd = Command::new(program);
         cmd.args(args);
         for (k, v) in env {
             cmd.env(k, v);
         }
-        let svc = ().serve(TokioChildProcess::new(cmd)?).await.context("mcp handshake")?;
+        let child =
+            TokioChildProcess::new(cmd).with_context(|| format!("starting MCP server `{name}`"))?;
+        let svc = ().serve(child).await.with_context(|| {
+            format!("MCP handshake with `{name}` failed: is it an MCP server speaking stdio?")
+        })?;
         Ok(Self { svc })
     }
 
@@ -96,17 +101,33 @@ impl Mcp {
         self.svc.call_tool(req).await
     }
 
-    /// Text-only call, for the bundled agent whose transcript is text.
+    /// Text-only call, for the bundled agent whose transcript is text. Uses the same view of
+    /// the result as the proxy, so both front ends track taint on the same data.
     pub(crate) async fn exec(&self, auth: Authorization) -> ToolResult {
         let text = match self.exec_raw(auth).await {
-            Ok(r) => r
-                .content
-                .iter()
-                .filter_map(|c| c.as_text().map(|t| t.text.as_str()))
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Ok(r) => observed_text(&r),
             Err(e) => format!("tool error: {e}"),
         };
         ToolResult::new(text)
     }
+}
+
+/// Everything a tool returned that the agent can read: text blocks, the text of embedded
+/// resources, and any structured JSON. Taint tracking judges later calls against this, so
+/// output the agent sees any of these ways must count, or it could leave untracked.
+pub(crate) fn observed_text(res: &CallToolResult) -> String {
+    let mut parts: Vec<String> = res
+        .content
+        .iter()
+        .filter_map(|c| match c.as_resource().map(|r| &r.resource) {
+            Some(rmcp::model::ResourceContents::TextResourceContents { text, .. }) => {
+                Some(text.clone())
+            }
+            _ => c.as_text().map(|t| t.text.clone()),
+        })
+        .collect();
+    if let Some(v) = &res.structured_content {
+        parts.push(v.to_string());
+    }
+    parts.join("\n")
 }

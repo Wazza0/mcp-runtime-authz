@@ -179,13 +179,33 @@ impl ServerHandler for Proxy {
             Err(d) => return refused(d.message),
         };
         let res = self.down.exec_raw(auth).await.map_err(|e| err("call_tool", e))?;
-        let text = res
-            .content
-            .iter()
-            .filter_map(|c| c.as_text().map(|t| t.text.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n");
-        self.gate.observe(&call, &text);
+        self.gate.observe(&call, &crate::mcp::observed_text(&res));
         Ok(res.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rmcp::model::{CallToolResult, ContentBlock};
+    use serde_json::json;
+
+    use crate::mcp::observed_text;
+
+    #[test]
+    fn structured_output_is_observed_too() {
+        let mut r = CallToolResult::success(vec![ContentBlock::text("summary")]);
+        assert_eq!(observed_text(&r), "summary");
+        r.structured_content = Some(json!({"api_key": "sk-live-FAKE0000demo"}));
+        let t = observed_text(&r);
+        assert!(t.starts_with("summary\n") && t.contains("sk-live-FAKE0000demo"), "{t}");
+    }
+
+    #[test]
+    fn embedded_resource_text_is_observed() {
+        let r = CallToolResult::success(vec![
+            ContentBlock::text("see attached"),
+            ContentBlock::embedded_text("file:///notes/.env", "TOKEN=sk-live-FAKE0000demo"),
+        ]);
+        assert_eq!(observed_text(&r), "see attached\nTOKEN=sk-live-FAKE0000demo");
     }
 }

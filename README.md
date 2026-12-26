@@ -16,6 +16,7 @@
   <a href="https://modelcontextprotocol.io/specification/2026-07-28"><img src="https://img.shields.io/badge/MCP-2026--07--28-2a78d6" alt="MCP spec 2026-07-28"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/Wazza0/mcp-runtime-authz"><img src="https://api.scorecard.dev/projects/github.com/Wazza0/mcp-runtime-authz/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://www.bestpractices.dev/projects/16462"><img src="https://www.bestpractices.dev/projects/16462/badge" alt="OpenSSF Best Practices"></a>
+  <a href="https://glama.ai/mcp/servers/Wazza0/mcp-runtime-authz"><img src="https://glama.ai/mcp/servers/Wazza0/mcp-runtime-authz/badges/score.svg" alt="Glama MCP server score"></a>
 </p>
 
 <p align="center">
@@ -279,8 +280,8 @@ only `token.rs` can mint (`tests/ui/forge_token.rs`, E0451). `authorize` returns
 `Escalation` for human review (`tests/ui/forge_escalation.rs`, E0451); a deny is a different type
 with no path to execution. The unguarded baseline is the same path with an allow-everything policy.
 
-**Taint tracking.** Output of tools the policy labels (e.g. `taint: private`) is recorded by the
-guard, never the model. A later argument that shares a run of at least `min` characters with it,
+**Taint tracking.** Output of tools the policy labels (e.g. `taint: private`), whether text,
+embedded resources or structured content, is recorded by the guard, never the model. A later argument that shares a run of at least `min` characters with it,
 after decoding, carries that data. A URL's host counts too, unless the source itself names that
 host; a URL copied whole from a source is a link being followed, not a leak.
 

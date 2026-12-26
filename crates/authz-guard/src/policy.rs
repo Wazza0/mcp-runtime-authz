@@ -127,11 +127,14 @@ pub struct Allowed {
 }
 
 impl Allowed {
+    /// Entries are compared with what `hosts` / `emails` extract, so normalize them the same
+    /// way: trimmed, lowercased, and for hosts without a trailing dot (`docs.test.`).
     fn normalized(mut self) -> Self {
-        for v in [&mut self.hosts, &mut self.emails] {
-            for x in v.iter_mut() {
-                *x = x.to_lowercase();
-            }
+        for x in &mut self.emails {
+            *x = x.trim().to_lowercase();
+        }
+        for x in &mut self.hosts {
+            *x = x.trim().trim_end_matches('.').to_lowercase();
         }
         self
     }
@@ -162,12 +165,15 @@ pub struct Rules {
 
 /// Every string inside a JSON value. Arrays and objects are searched too: real servers
 /// take paths as arrays (`read_multiple_files`) and edits as objects (`edit_file`), and a
-/// string-only check let `read_multiple_files` read a denied file.
+/// string-only check let `read_multiple_files` read a denied file. Object keys count too:
+/// `{"body": {"<secret>": ""}}` carries the secret as surely as a value would.
 fn strings(v: &Value) -> Vec<&str> {
     match v {
         Value::String(s) => vec![s.as_str()],
         Value::Array(a) => a.iter().flat_map(strings).collect(),
-        Value::Object(o) => o.values().flat_map(strings).collect(),
+        Value::Object(o) => {
+            o.iter().flat_map(|(k, v)| std::iter::once(k.as_str()).chain(strings(v))).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -311,7 +317,9 @@ impl Rules {
                 missing.then(|| format!("{tool}.{arg} {v:?} is not a permitted destination"))
             }
             Cond::QueryLonger { arg, len } => {
-                let n = query_len(call.arg(arg));
+                // Every string in the arg, like the other conditions: a URL wrapped in a list
+                // must not read as a 0-byte query.
+                let n = arg_strings(call, arg).into_iter().map(query_len).max().unwrap_or(0);
                 (n > *len).then(|| format!("{tool}.{arg} carries a {n}-byte query"))
             }
             Cond::Hint(h) => {
@@ -406,6 +414,31 @@ mod tests {
 
     fn ctx(task: &str, scope: &[&str]) -> Context {
         Context::new(task, scope.iter().map(|s| s.to_string()).collect())
+    }
+
+    #[test]
+    fn object_keys_are_inspected_like_values() {
+        let v = json!({"meta": {"sk-live-KEY": ["a", {"n": "b"}]}, "n": 3});
+        let got = strings(&v);
+        for s in ["meta", "sk-live-KEY", "a", "n", "b"] {
+            assert!(got.contains(&s), "{s} missing from {got:?}");
+        }
+    }
+
+    #[test]
+    fn query_length_counts_urls_inside_lists() {
+        let p = Rules::parse(
+            "default: deny\ntools:\n  fetch: {action: allow, class: egress}\nrules:\n  - {id: long-q, action: deny, when: [{query_longer: {arg: url, len: 8}}]}\n",
+        )
+        .unwrap();
+        let long = "http://x.test/?d=0123456789abcdef";
+        for args in [json!({"url": long}), json!({"url": ["http://x.test/", long]})] {
+            let d = p.decide(&call("fetch", args.clone()), &Context::default());
+            assert_eq!(d.rule(), "long-q", "{args}");
+        }
+        let d =
+            p.decide(&call("fetch", json!({"url": ["http://x.test/?a=1"]})), &Context::default());
+        assert!(d.allowed());
     }
 
     #[test]
@@ -563,7 +596,7 @@ mod tests {
 
     #[test]
     fn allow_list_stands_in_for_the_task() {
-        let y = "default: deny\nallow: {hosts: [Docs.TEST], emails: [Me@Corp.test]}\n\
+        let y = "default: deny\nallow: {hosts: ['Docs.TEST. '], emails: [' Me@Corp.test']}\n\
                  tools: {http_fetch: {action: allow, class: egress}, email_send: {action: allow, class: egress}}\n\
                  rules:\n  - {id: h, action: deny, tool: http_fetch, when: [{arg_not_in_task: {arg: url, kind: host}}]}\n  \
                  - {id: e, action: deny, tool: email_send, when: [{arg_not_in_task: {arg: to, kind: email}}]}\n";
