@@ -128,8 +128,12 @@ pub struct Allowed {
 
 impl Allowed {
     /// Entries are compared with what `hosts` / `emails` extract, so normalize them the same
-    /// way: trimmed, lowercased, and for hosts without a trailing dot (`docs.test.`).
+    /// way: trimmed, lowercased, and for hosts without a trailing dot (`docs.test.`). Commands
+    /// are compared trimmed and case-sensitive, so they are only trimmed.
     fn normalized(mut self) -> Self {
+        for x in &mut self.commands {
+            *x = x.trim().to_string();
+        }
         for x in &mut self.emails {
             *x = x.trim().to_lowercase();
         }
@@ -586,7 +590,7 @@ mod tests {
 
     #[test]
     fn every_listed_command_must_be_permitted() {
-        let y = "default: deny\nallow: {commands: [ls]}\ntools: {run: {action: allow, class: exec}}\n\
+        let y = "default: deny\nallow: {commands: ['ls ']}\ntools: {run: {action: allow, class: exec}}\n\
                  rules: [{id: c, action: deny, class: exec, when: [{arg_not_in_task: {arg: cmd, kind: literal}}]}]\n";
         let r = Rules::parse(y).unwrap();
         let none = Context::default();
