@@ -60,8 +60,9 @@ impl Pins {
     /// Writes a sibling temp file, then renames it over `p`, so a crash mid-write never
     /// leaves a truncated pin file that would stop the proxy from starting.
     pub fn save(&self, p: &Path) -> Result<()> {
+        // Per process, so two proxies sharing a lock file never interleave writes to one temp.
         let mut tmp = p.as_os_str().to_owned();
-        tmp.push(".tmp");
+        tmp.push(format!(".{}.tmp", std::process::id()));
         let tmp = Path::new(&tmp);
         fs::write(tmp, serde_json::to_string_pretty(self)? + "\n")
             .with_context(|| tmp.display().to_string())?;
@@ -114,7 +115,8 @@ mod tests {
         let pins = Pins::of(&[tool("read", "Read a file."), tool("write", "Write a file.")]);
         pins.save(&p).unwrap();
         assert_eq!(Pins::load(&p).unwrap(), Some(pins));
-        assert!(!dir.join("pins.json.tmp").exists(), "save leaves no temp file behind");
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().filter_map(Result::ok).collect();
+        assert_eq!(left.len(), 1, "save leaves no temp file behind: {left:?}");
 
         fs::write(&p, "not json").unwrap();
         let err = format!("{:#}", Pins::load(&p).unwrap_err());
