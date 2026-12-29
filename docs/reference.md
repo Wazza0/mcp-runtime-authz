@@ -135,7 +135,8 @@ expression, a rule referring to an unknown pattern set or tool, duplicate rule i
 ## Audit log
 
 JSON Lines, appended, one record per decision, written before the call runs. If a write fails, the
-call is refused.
+call is refused. A new log is created readable by its owner only (mode 0600 on Unix), since it
+holds every call's arguments; an existing file keeps its permissions.
 
 | field | meaning |
 | --- | --- |

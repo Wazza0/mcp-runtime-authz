@@ -19,8 +19,14 @@ pub struct Audit {
 impl Audit {
     /// Opens (or creates) the log for appending. Sequence numbers continue from the last
     /// record already in the file, so they stay unique across proxy restarts.
+    /// A new log is created owner-only on Unix (0600): it records every call's arguments,
+    /// blocked ones included, which is where secrets end up.
     pub fn open(p: &Path) -> io::Result<Self> {
-        let f = OpenOptions::new().create(true).append(true).read(true).open(p)?;
+        let mut o = OpenOptions::new();
+        o.create(true).append(true).read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let f = o.open(p)?;
         let last = last_seq(&f)?;
         Ok(Self { f: Mutex::new((f, last)) })
     }
@@ -95,6 +101,12 @@ mod tests {
         OpenOptions::new().append(true).open(&p).unwrap().write_all(b"{\"seq\":").unwrap();
         let b = Audit::open(&p).unwrap();
         assert_eq!(b.record(&call, &Decision::Allow, "").unwrap(), 3);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "audit log must be owner-only, got {mode:o}");
+        }
         drop(b);
         std::fs::remove_file(&p).unwrap();
     }
