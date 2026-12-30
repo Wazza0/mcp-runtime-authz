@@ -237,6 +237,17 @@ mod tests {
     }
 
     #[test]
+    fn query_length_edge_cases() {
+        assert_eq!(query_len("http://a.test/p"), 0, "no query");
+        assert_eq!(query_len("http://a.test/p?"), 0, "empty query");
+        assert_eq!(query_len("http://a.test/p?abc#frag?more"), 3, "fragment is cut off");
+        // A `?` only in the fragment is no real query (fragments are not sent), but it is
+        // counted anyway: over-counting can only make `query_longer` stricter, never looser.
+        assert_eq!(query_len("http://a.test/p#x?data=1"), 6);
+        assert_eq!(query_len("a=1&b=2"), 0, "not a URL: nothing after a `?`");
+    }
+
+    #[test]
     fn extracts_entities() {
         let t = "Email notes to Team@Corp.test after reading http://Docs.test/a?b=1";
         assert_eq!(emails(t), ["team@corp.test"]);
