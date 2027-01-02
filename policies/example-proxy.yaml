@@ -29,11 +29,14 @@ patterns:
     - '(?i)aws_secret_access_key'
     - 'gh[pousr]_[A-Za-z0-9]{20,}'
     - '-----BEGIN [A-Z ]*PRIVATE KEY-----'
-  sensitive_path:
-    - '^/?secrets/'
-    - '(^|/)\.env$'
-    - '\.(pem|key)$'
-    - '(^|/)id_(rsa|ed25519)'
+  sensitive_path:                      # the same set `authz init` drafts, plus secrets/
+    - '(^|[\\/])secrets[\\/]'
+    - '(^|[\\/])\.env(\.[^\\/]*)?$'         # .env, .env.local, .env.production
+    - '\.(pem|key|p12|pfx)$'
+    - '(^|[\\/])id_(rsa|ed25519|ecdsa)'
+    - '(^|[\\/])\.ssh([\\/]|$)'
+    - '(^|[\\/])\.aws[\\/]credentials$'
+    - '(^|[\\/])\.(npmrc|pypirc|netrc)$'
 
 rules:
   - id: sensitive-read

@@ -3,7 +3,10 @@
 use std::path::Path;
 
 use authz_core::{Context, Policy, ToolCall};
-use authz_guard::{Rules, inspect::variants};
+use authz_guard::{
+    Rules,
+    inspect::{hosts, variants},
+};
 use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
@@ -28,6 +31,22 @@ proptest! {
     fn decoding_never_loses_the_original(s in r"\PC{0,200}") {
         let v = variants(&s);
         prop_assert_eq!(&v[0], &s);
+    }
+
+    /// Allow lists are compared with these hosts, so each must be in normal form, whatever
+    /// the input: control characters, odd authorities and all.
+    #[test]
+    fn hosts_are_always_normalized(
+        pre in r"\PC{0,20}",
+        auth in r"[A-Za-z0-9.:@\[\]\\\t\n -]{0,40}",
+        post in r"[/?#][\PC]{0,20}",
+    ) {
+        for h in hosts(&format!("{pre}http://{auth}{post}")) {
+            prop_assert!(!h.is_empty());
+            prop_assert_eq!(&h, &h.to_lowercase());
+            prop_assert!(!h.ends_with('.'), "{h:?}");
+            prop_assert!(!h.contains(char::is_whitespace), "{h:?}");
+        }
     }
 
     /// Every encoding the guard claims to see through, on a host and recipient the task

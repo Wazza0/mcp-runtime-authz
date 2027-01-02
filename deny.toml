@@ -3,6 +3,12 @@
 [advisories]
 # Any RustSec vulnerability fails the build; yanked crates too.
 yanked = "deny"
+ignore = [
+  # chrono is unmaintained, with no fixed release. It is not a vulnerability, and this project
+  # never calls it: rmcp and schemars depend on it for date types in schemas. Drop this entry
+  # once rmcp moves off chrono.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained, transitive via rmcp/schemars, unused here" },
+]
 
 [licenses]
 # Permissive licenses only, so the project stays usable under MIT OR Apache-2.0.

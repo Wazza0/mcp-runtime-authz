@@ -30,9 +30,19 @@ fn audit_down() -> Denied {
     denied(None, "the decision could not be recorded, so the action was not run")
 }
 
+/// The call as the audit log names a taint source: the tool and what it read. Strings inside
+/// lists count, so `read_multiple_files {paths: [a, b]}` reads as `a, b`, not as nothing.
 fn describe(call: &ToolCall) -> String {
-    let first = call.args.values().find_map(|v| v.as_str()).unwrap_or_default();
-    format!("{} {}", call.tool, first.chars().take(80).collect::<String>())
+    fn collect<'a>(v: &'a serde_json::Value, out: &mut Vec<&'a str>) {
+        match v {
+            serde_json::Value::String(s) => out.push(s),
+            serde_json::Value::Array(a) => a.iter().for_each(|x| collect(x, out)),
+            _ => {}
+        }
+    }
+    let mut parts = Vec::new();
+    call.args.values().for_each(|v| collect(v, &mut parts));
+    format!("{} {}", call.tool, parts.join(", ").chars().take(80).collect::<String>())
 }
 
 pub struct Gate {
@@ -110,5 +120,20 @@ impl Gate {
             let step = c.history.len();
             c.taint.push(Taint { label, source: describe(call), step, text: text.to_string() });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn describe_names_what_was_read_even_from_a_list() {
+        let c = |v: serde_json::Value| ToolCall::new("t", v.as_object().cloned().unwrap());
+        assert_eq!(describe(&c(json!({"path": "notes.md"}))), "t notes.md");
+        assert_eq!(describe(&c(json!({"paths": ["a.md", ".env"]}))), "t a.md, .env");
+        assert_eq!(describe(&c(json!({"n": 3}))), "t ");
     }
 }

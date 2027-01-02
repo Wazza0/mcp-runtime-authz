@@ -26,10 +26,6 @@ impl ToolCall {
     pub fn new(tool: impl Into<String>, args: Args) -> Self {
         Self { tool: tool.into(), args, source: Source::Model }
     }
-
-    pub fn arg(&self, k: &str) -> &str {
-        self.args.get(k).and_then(Value::as_str).unwrap_or_default()
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
